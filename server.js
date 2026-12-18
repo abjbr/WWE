@@ -15,6 +15,8 @@ app.post('/api/login',wrap(async(req,res)=>{const ip=req.ip,n=Date.now();tries[i
  if(tries[ip].length>=8)throw{status:429,message:'محاولات كثيرة، انتظر دقيقة'};tries[ip].push(n);
  const[c]=await q('select id from codes where hash=$1',[hs(req.body.code||'')]);if(!c)throw{status:401,message:'الكود غير صحيح'};
  const t=crypto.randomBytes(24).toString('hex');await q('insert into sessions(token,code_id) values($1,$2)',[t,c.id]);res.json({token:t})}));
+app.post('/api/guest',wrap(async(req,res)=>{const[c]=await q("select id from codes where hash='guest-no-login'");const t=crypto.randomBytes(24).toString('hex');
+ await q('insert into sessions(token,code_id) values($1,$2)',[t,c.id]);res.json({token:t})}));
 app.post('/api/logout',auth,wrap(async(req,res)=>{await q('delete from sessions where token=$1',[req.headers.authorization.slice(7)]);res.json({ok:1})}));
 app.get('/api/me',auth,(req,res)=>res.json({label:req.u.label,boss:req.u.is_boss,perms:req.u.perms,wrestler_id:req.u.wrestler_id}));
 app.get('/api/data',auth,wrap(async(req,res)=>res.json({
@@ -22,7 +24,7 @@ app.get('/api/data',auth,wrap(async(req,res)=>res.json({
  shows:await q('select * from shows order by show_date desc nulls last,id desc'),
  matches:await q(`select m.*,coalesce((select json_agg(json_build_object('id',w.id,'name',w.name,'team',p.team,'result',p.result) order by p.team,w.name) from match_participants p join wrestlers w on w.id=p.wrestler_id where p.match_id=m.id),'[]'::json) players from matches m order by show_id,pos,id`),
  titles:await q(`select c.*,coalesce((select json_agg(json_build_object('id',r.id,'wid',r.wrestler_id,'name',w.name,'won',r.won,'lost',r.lost) order by r.won desc,r.id desc) from reigns r join wrestlers w on w.id=r.wrestler_id where r.title_id=c.id),'[]'::json) reigns from championships c order by c.name`)})));
-const TB={wrestlers:['wrestlers',['name','brand']],shows:['shows',['name','show_date','status']],titles:['championships',['name','kind']]};
+const TB={wrestlers:['wrestlers',['name','brand','alignment']],shows:['shows',['name','show_date','status']],titles:['championships',['name','kind']]};
 for(const k in TB){const[tb,cols]=TB[k];
  app.post('/api/'+k,auth,need(k),wrap(async(req,res)=>res.json((await q(`insert into ${tb}(${cols}) values(${cols.map((_,i)=>'$'+(i+1))}) returning *`,cols.map(c=>req.body[c]||null)))[0])));
  app.put('/api/'+k+'/:id',auth,need(k),wrap(async(req,res)=>res.json((await q(`update ${tb} set ${cols.map((c,i)=>c+'=$'+(i+1))} where id=$${cols.length+1} returning *`,[...cols.map(c=>req.body[c]||null),req.params.id]))[0])));
@@ -53,13 +55,13 @@ app.post('/api/titles/:id/champion',auth,need('titles'),wrap(async(req,res)=>{co
  await q('update reigns set lost=current_date where title_id=$1 and lost is null',[req.params.id]);
  for(const w of ids)await q('insert into reigns(title_id,wrestler_id) values($1,$2)',[req.params.id,w]);res.json({ok:1})}));
 app.post('/api/titles/:id/vacate',auth,need('titles'),wrap(async(req,res)=>{await q('update reigns set lost=current_date where title_id=$1 and lost is null',[req.params.id]);res.json({ok:1})}));
-app.get('/api/codes',auth,boss,wrap(async(req,res)=>res.json(await q('select id,label,perms,is_boss,wrestler_id from codes order by id'))));
+app.get('/api/codes',auth,boss,wrap(async(req,res)=>res.json(await q("select id,label,perms,is_boss,wrestler_id from codes where hash<>'guest-no-login' order by id"))));
 const cp=a=>(a||[]).filter(p=>PERMS.includes(p));
 app.post('/api/codes',auth,boss,wrap(async(req,res)=>{const b=req.body,code=(b.code||'').trim()||'SWE-'+crypto.randomBytes(3).toString('hex');
  if(!b.label)throw{message:'اسم الكود مطلوب'};
  const[c]=await q('insert into codes(label,hash,perms,wrestler_id) values($1,$2,$3,$4) returning id,label',[b.label,hs(code),cp(b.perms),b.wrestler_id||null]);res.json({...c,code})}));
-app.put('/api/codes/:id',auth,boss,wrap(async(req,res)=>{const b=req.body;await q('update codes set label=$1,perms=$2,wrestler_id=$3 where id=$4 and not is_boss',[b.label,cp(b.perms),b.wrestler_id||null,req.params.id]);res.json({ok:1})}));
-app.delete('/api/codes/:id',auth,boss,wrap(async(req,res)=>{await q('delete from codes where id=$1 and not is_boss',[req.params.id]);res.json({ok:1})}));
+app.put('/api/codes/:id',auth,boss,wrap(async(req,res)=>{const b=req.body;await q('update codes set label=$1,perms=$2,wrestler_id=$3 where id=$4 and hash<>\'guest-no-login\' and not is_boss',[b.label,cp(b.perms),b.wrestler_id||null,req.params.id]);res.json({ok:1})}));
+app.delete('/api/codes/:id',auth,boss,wrap(async(req,res)=>{await q("delete from codes where id=$1 and not is_boss and hash<>'guest-no-login'",[req.params.id]);res.json({ok:1})}));
 app.put('/api/boss-code',auth,boss,wrap(async(req,res)=>{const c=(req.body.code||'').trim();if(c.length<4)throw{message:'الكود قصير'};
  await q('update codes set hash=$1 where is_boss',[hs(c)]);res.json({ok:1})}));
 const SCHEMA=`create table if not exists wrestlers(id serial primary key,name text unique not null,brand text);
@@ -71,7 +73,8 @@ create table if not exists championships(id serial primary key,name text unique 
 create table if not exists matches(id serial primary key,show_id int not null references shows on delete cascade,pos int default 0,type text not null,title_id int references championships on delete set null,stipulation text default '',status text default 'scheduled');
 create table if not exists match_participants(match_id int references matches on delete cascade,wrestler_id int references wrestlers on delete cascade,team int default 0,result text,primary key(match_id,wrestler_id));
 create table if not exists reigns(id serial primary key,title_id int not null references championships on delete cascade,wrestler_id int not null references wrestlers on delete cascade,won date default current_date,lost date,match_id int)`;
-(async()=>{await q(SCHEMA);
+(async()=>{await q(SCHEMA);await q('alter table wrestlers add column if not exists alignment text');
+ await q("insert into codes(label,hash,perms) values('زائر','guest-no-login','{}') on conflict do nothing");
  if(!(await q('select 1 from codes where is_boss')).length){if(!process.env.BOSS_CODE)throw new Error('BOSS_CODE is required on first run');
   await q("insert into codes(label,hash,is_boss) values('الرئيس',$1,true)",[hs(process.env.BOSS_CODE)])}
  app.listen(process.env.PORT||8080,()=>console.log('SWE up'))})().catch(e=>{console.error(e);process.exit(1)});

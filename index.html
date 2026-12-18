@@ -26,9 +26,9 @@ const D=()=>S.d,W=id=>D().wrestlers.find(w=>w.id==id),TT=id=>D().titles.find(t=>
 const act=async f=>{try{await f();await load()}catch(e){alert(e.message)}};
 function logout(){localStorage.removeItem('swe');T=null;S.me=null;draw()}
 async function load(){if(!T)return draw();try{S.me=await api('GET','me');S.d=await api('GET','data')}catch(e){return}draw()}
-function login(){$('#app').innerHTML=`<div class=login><h1>WW<b>E</b></h1><p style="color:var(--sil)">Saudi Wrestling Entertainment</p><label>ادخل كودك</label><input id=cd type=password autocomplete=off><p class=err id=er></p><button id=go>دخول</button></div>`;
+function login(){$('#app').innerHTML=`<div class=login><h1>WW<b>E</b></h1><p style="color:var(--sil)">Saudi Wrestling Entertainment</p><label>ادخل كودك</label><input id=cd type=password autocomplete=off><p class=err id=er></p><button id=go>دخول</button><br><button class=g id=gs>دخول كمشاهد بدون كود</button></div>`;
  const go=async()=>{try{T=(await api('POST','login',{code:$('#cd').value})).token;localStorage.swe=T;load()}catch(e){$('#er').textContent=e.message}};
- $('#go').onclick=go;$('#cd').onkeydown=e=>e.key==='Enter'&&go()}
+ $('#gs').onclick=async()=>{try{T=(await api('POST','guest')).token;localStorage.swe=T;load()}catch(e){$('#er').textContent=e.message}};$('#go').onclick=go;$('#cd').onkeydown=e=>e.key==='Enter'&&go()}
 function form(title,fields,ok){const m=document.createElement('div');m.className='mod';
  m.innerHTML=`<form><h3>${title}</h3>${fields.map(f=>`<label>${f.l}</label>`+(f.t==='select'?`<select name=${f.k}>${f.o.map(o=>`<option value="${o[0]}" ${o[0]==f.v?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`:
  f.t==='checks'?f.o.map(o=>`<div class=ck><input type=checkbox name=${f.k} value="${o[0]}" ${(f.v||[]).includes(o[0])?'checked':''}>${esc(o[1])}${f.team?`<input type=number name=t${o[0]} min=0 placeholder="فريق" value="${(f.teams||{})[o[0]]||''}">`:''}</div>`).join(''):
@@ -42,12 +42,13 @@ function card(m){const g={};m.players.forEach(p=>(g[p.team||'i'+p.id]??=[]).push
  ${m.status==='done'?'<small>انتهت</small>':''}${can('matches')?`<button class="s g" data-a=mup data-i=${m.id}>▲</button><button class="s g" data-a=mdn data-i=${m.id}>▼</button>${m.status!=='done'?`<button class="s g" data-a=medit data-i=${m.id}>تعديل</button>`:''}<button class="s g" data-a=mdel data-i=${m.id}>حذف</button>`:''}
  ${can('results')&&m.status!=='done'?`<button class=s data-a=mres data-i=${m.id}>تسجيل النتيجة</button>`:''}</div>`}
 const champs=t=>t.reigns.filter(r=>!r.lost).map(r=>`<a data-a=wp data-i=${r.wid} style="cursor:pointer">${esc(r.name)}</a>`).join(' + ')||'<small>شاغر</small>';
+const al=w=>w.alignment==='face'?'<span style="background:#1d4ed8;padding:1px 8px;border-radius:10px;font-size:12px">فيس</span>':w.alignment==='heel'?'<span style="background:#b91c1c;padding:1px 8px;border-radius:10px;font-size:12px">هيل</span>':'';
 const VIEWS={
 home:()=>{const up=D().shows.filter(s=>s.status==='upcoming').reverse()[0];return `<h2>مرحباً ${esc(S.me.label)}</h2>${up?`<div class=c><small>العرض القادم</small><h3>${esc(up.name)} ${up.show_date?'· '+up.show_date.slice(0,10):''}</h3>${D().matches.filter(m=>m.show_id==up.id).map(card).join('')||'<small>لا توجد مباريات بعد</small>'}</div>`:'<div class=c>لا توجد عروض قادمة</div>'}
  <h2>الأبطال الحاليون</h2>${D().titles.map(t=>`<div class=c>🏆 <b>${esc(t.name)}</b><br>${champs(t)}</div>`).join('')||'<div class=c>—</div>'}`},
-wrestlers:()=>`<h2>اللاعبون</h2>${can('wrestlers')?'<button data-a=wadd>+ لاعب جديد</button>':''}<div class=c><table><tr><th>الاسم</th><th>الحالة</th><th></th></tr>${D().wrestlers.map(w=>`<tr><td><a data-a=wp data-i=${w.id} style="cursor:pointer">${esc(w.name)}</a><br><small>${esc(w.brand||'')}</small></td><td>${w.owner?'🔴 محجوز: '+esc(w.owner):'🟢 متاح'}</td><td>${can('wrestlers')?`<button class="s g" data-a=wedit data-i=${w.id}>تعديل</button><button class="s g" data-a=wdel data-i=${w.id}>حذف</button>`:''}</td></tr>`).join('')}</table></div>`,
+wrestlers:()=>`<h2>اللاعبون</h2>${can('wrestlers')?'<button data-a=wadd>+ لاعب جديد</button>':''}<div class=c><table><tr><th>الاسم</th><th>الحالة</th><th></th></tr>${D().wrestlers.map(w=>`<tr><td><a data-a=wp data-i=${w.id} style="cursor:pointer">${esc(w.name)}</a><br><small>${esc(w.brand||'')}</small> ${al(w)}</td><td>${w.owner?'🔴 محجوز: '+esc(w.owner):'🟢 متاح'}</td><td>${can('wrestlers')?`<button class="s g" data-a=wedit data-i=${w.id}>تعديل</button><button class="s g" data-a=wdel data-i=${w.id}>حذف</button>`:''}</td></tr>`).join('')}</table></div>`,
 wp:()=>{const w=W(ARG);if(!w)return'';const ms=D().matches.filter(m=>m.players.some(p=>p.id==w.id));
- return `<button class=g data-a=nav data-i=wrestlers>← رجوع</button><h2>${esc(w.name)}</h2><div class=c>فوز ${w.wins} · خسارة ${w.losses} · تعادل ${w.draws} · المجموع ${w.total}</div>
+ return `<button class=g data-a=nav data-i=wrestlers>← رجوع</button><h2>${esc(w.name)} ${al(w)}</h2><div class=c>فوز ${w.wins} · خسارة ${w.losses} · تعادل ${w.draws} · المجموع ${w.total}</div>
  <h3>البطولات</h3>${D().titles.flatMap(t=>t.reigns.filter(r=>r.wid==w.id).map(r=>`<div class=c>🏆 ${esc(t.name)} · ${r.won.slice(0,10)} ← ${r.lost?r.lost.slice(0,10):'حالياً'}</div>`)).join('')||'<small>لا يوجد</small>'}
  <h3>سجل المباريات</h3>${ms.map(card).join('')||'<small>لا يوجد</small>'}`},
 shows:()=>`<h2>العروض</h2>${can('shows')?'<button data-a=sadd>+ عرض جديد</button>':''}${D().shows.map(s=>`<div class=c><h3>${esc(s.name)} <small>${s.show_date?s.show_date.slice(0,10):''} · ${s.status==='done'?'مكتمل':'قادم'}</small></h3>
@@ -70,8 +71,8 @@ function matchForm(sid,m){const pl=m?Object.fromEntries(m.players.map(p=>[p.id,p
  return m?api('PUT','matches/'+m.id,b):api('POST','matches',b)})}
 const SH=s=>[{k:'name',l:'اسم العرض',v:s?.name},{k:'show_date',l:'التاريخ',t:'date',v:s?.show_date?.slice(0,10)},{k:'status',l:'الحالة',t:'select',o:[['upcoming','قادم'],['done','مكتمل']],v:s?.status}];
 const ACT={nav:i=>{V=i;draw()},out:()=>{api('POST','logout').catch(()=>{});logout()},wp:i=>{ARG=i;V='wp';draw()},
-wadd:()=>form('لاعب جديد',[{k:'name',l:'الاسم'},{k:'brand',l:'العلامة (RAW / SmackDown)'}],fd=>api('POST','wrestlers',Object.fromEntries(fd))),
-wedit:i=>{const w=W(i);form('تعديل',[{k:'name',l:'الاسم',v:w.name},{k:'brand',l:'العلامة',v:w.brand}],fd=>api('PUT','wrestlers/'+i,Object.fromEntries(fd)))},
+wadd:()=>form('لاعب جديد',[{k:'name',l:'الاسم'},{k:'brand',l:'العلامة (RAW / SmackDown)'},{k:'alignment',l:'الحالة',t:'select',o:[['','غير محدد'],['face','فيس (بطل)'],['heel','هيل (شرير)']],v:''}],fd=>api('POST','wrestlers',Object.fromEntries(fd))),
+wedit:i=>{const w=W(i);form('تعديل',[{k:'name',l:'الاسم',v:w.name},{k:'brand',l:'العلامة',v:w.brand},{k:'alignment',l:'الحالة',t:'select',o:[['','غير محدد'],['face','فيس (بطل)'],['heel','هيل (شرير)']],v:w.alignment}],fd=>api('PUT','wrestlers/'+i,Object.fromEntries(fd)))},
 wdel:i=>confirm('حذف اللاعب وسجله؟')&&act(()=>api('DELETE','wrestlers/'+i)),
 sadd:()=>form('عرض جديد',SH(),fd=>api('POST','shows',Object.fromEntries(fd))),sedit:i=>form('تعديل عرض',SH(D().shows.find(s=>s.id==i)),fd=>api('PUT','shows/'+i,Object.fromEntries(fd))),
 sdel:i=>confirm('حذف العرض ومبارياته؟')&&act(()=>api('DELETE','shows/'+i)),
