@@ -1,0 +1,92 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WWE</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{--red:#c8102e;--sil:#c0c4cc;--card:#16161b;--line:#2a2a33}*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#2a0a10,#0b0b0e 55%) fixed;color:#eee;font:16px Cairo,sans-serif}
+header{background:#0d0d11;border-bottom:3px solid var(--red);padding:10px 14px;display:flex;justify-content:space-between;align-items:center}
+.logo{font-weight:900;font-size:22px;letter-spacing:1px}.logo b{color:var(--red)}.logo small{display:block;font-size:11px;color:var(--sil);font-weight:400}
+nav{display:flex;overflow-x:auto;background:#111116;border-bottom:1px solid var(--line)}nav a{padding:12px 16px;white-space:nowrap;color:var(--sil);cursor:pointer}nav a.on{color:#fff;border-bottom:3px solid var(--red)}
+main{max-width:900px;margin:auto;padding:14px}h2{border-right:4px solid var(--red);padding-right:10px}
+.c,.m{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px;margin:10px 0}.m{border-right:3px solid var(--sil)}
+.vs{font-size:18px;margin:6px 0;font-weight:700}.vs i{color:var(--red);font-style:normal;font-size:13px}.win{color:#4ade80}.loss{color:#888;text-decoration:line-through}.draw{color:#facc15}
+button,.b{background:var(--red);color:#fff;border:0;border-radius:4px;padding:8px 14px;font:inherit;cursor:pointer;margin:2px}.g{background:#33333c}.s{padding:3px 9px;font-size:13px}
+input,select{width:100%;background:#0b0b0e;color:#fff;border:1px solid #3a3a44;border-radius:4px;padding:9px;font:inherit}label{display:block;margin:10px 0 4px;color:var(--sil)}
+.mod{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;padding:12px;z-index:9}.mod form{background:#16161b;border:1px solid var(--red);border-radius:8px;padding:16px;width:100%;max-width:460px;max-height:90vh;overflow:auto}
+.ck{display:flex;gap:8px;align-items:center;padding:3px 0}.ck input[type=checkbox]{width:auto}.ck input[type=number]{width:70px;margin-right:auto}
+table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--sil)}small{color:var(--sil)}.err{color:#f87171}
+.login{max-width:360px;margin:15vh auto;text-align:center}.login h1{font-size:34px;font-weight:900}.login h1 b{color:var(--red)}
+</style></head><body><div id=app></div><script>
+const $=s=>document.querySelector(s);let T=localStorage.swe,S={me:null,d:null},V='home',ARG=null;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(m,p,b){const r=await fetch('/api/'+p,{method:m,headers:{'Content-Type':'application/json',Authorization:'Bearer '+T},body:b?JSON.stringify(b):undefined});
+ const j=await r.json().catch(()=>({}));if(r.status==401&&p!=='login'){logout(1);}if(!r.ok)throw new Error(j.error||'خطأ');return j}
+const can=p=>S.me&&(S.me.boss||S.me.perms.includes(p));
+const PERMS=[['wrestlers','إدارة اللاعبين'],['shows','إدارة العروض'],['matches','إدارة المباريات'],['results','تسجيل النتائج'],['titles','إدارة البطولات']];
+const D=()=>S.d,W=id=>D().wrestlers.find(w=>w.id==id),TT=id=>D().titles.find(t=>t.id==id);
+const act=async f=>{try{await f();await load()}catch(e){alert(e.message)}};
+function logout(){localStorage.removeItem('swe');T=null;S.me=null;draw()}
+async function load(){if(!T)return draw();try{S.me=await api('GET','me');S.d=await api('GET','data')}catch(e){return}draw()}
+function login(){$('#app').innerHTML=`<div class=login><h1>WW<b>E</b></h1><p style="color:var(--sil)">Saudi Wrestling Entertainment</p><label>ادخل كودك</label><input id=cd type=password autocomplete=off><p class=err id=er></p><button id=go>دخول</button></div>`;
+ const go=async()=>{try{T=(await api('POST','login',{code:$('#cd').value})).token;localStorage.swe=T;load()}catch(e){$('#er').textContent=e.message}};
+ $('#go').onclick=go;$('#cd').onkeydown=e=>e.key==='Enter'&&go()}
+function form(title,fields,ok){const m=document.createElement('div');m.className='mod';
+ m.innerHTML=`<form><h3>${title}</h3>${fields.map(f=>`<label>${f.l}</label>`+(f.t==='select'?`<select name=${f.k}>${f.o.map(o=>`<option value="${o[0]}" ${o[0]==f.v?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`:
+ f.t==='checks'?f.o.map(o=>`<div class=ck><input type=checkbox name=${f.k} value="${o[0]}" ${(f.v||[]).includes(o[0])?'checked':''}>${esc(o[1])}${f.team?`<input type=number name=t${o[0]} min=0 placeholder="فريق" value="${(f.teams||{})[o[0]]||''}">`:''}</div>`).join(''):
+ `<input name=${f.k} type=${f.t||'text'} value="${esc(f.v||'')}">`)).join('')}<div><button>حفظ</button><button type=button class=g id=x>إلغاء</button></div></form>`;
+ document.body.appendChild(m);m.querySelector('#x').onclick=()=>m.remove();
+ m.querySelector('form').onsubmit=e=>{e.preventDefault();const fd=new FormData(e.target);m.remove();act(()=>ok(fd))}}
+const opts=(a,none)=>[...(none?[['',none]]:[]),...a.map(x=>[x.id,x.name])];
+function card(m){const g={};m.players.forEach(p=>(g[p.team||'i'+p.id]??=[]).push(p));
+ const n=Object.values(g).map(t=>t.map(p=>`<span class="${p.result||''}">${esc(p.name)}</span>`).join(' + ')).join(' <i>ضد</i> ');
+ return `<div class=m><b>${esc(m.type)}</b>${m.title_id?' 🏆 '+esc(TT(m.title_id)?.name):''}${m.stipulation?' · '+esc(m.stipulation):''}<div class=vs>${n||'—'}</div>
+ ${m.status==='done'?'<small>انتهت</small>':''}${can('matches')?`<button class="s g" data-a=mup data-i=${m.id}>▲</button><button class="s g" data-a=mdn data-i=${m.id}>▼</button>${m.status!=='done'?`<button class="s g" data-a=medit data-i=${m.id}>تعديل</button>`:''}<button class="s g" data-a=mdel data-i=${m.id}>حذف</button>`:''}
+ ${can('results')&&m.status!=='done'?`<button class=s data-a=mres data-i=${m.id}>تسجيل النتيجة</button>`:''}</div>`}
+const champs=t=>t.reigns.filter(r=>!r.lost).map(r=>`<a data-a=wp data-i=${r.wid} style="cursor:pointer">${esc(r.name)}</a>`).join(' + ')||'<small>شاغر</small>';
+const VIEWS={
+home:()=>{const up=D().shows.filter(s=>s.status==='upcoming').reverse()[0];return `<h2>مرحباً ${esc(S.me.label)}</h2>${up?`<div class=c><small>العرض القادم</small><h3>${esc(up.name)} ${up.show_date?'· '+up.show_date.slice(0,10):''}</h3>${D().matches.filter(m=>m.show_id==up.id).map(card).join('')||'<small>لا توجد مباريات بعد</small>'}</div>`:'<div class=c>لا توجد عروض قادمة</div>'}
+ <h2>الأبطال الحاليون</h2>${D().titles.map(t=>`<div class=c>🏆 <b>${esc(t.name)}</b><br>${champs(t)}</div>`).join('')||'<div class=c>—</div>'}`},
+wrestlers:()=>`<h2>اللاعبون</h2>${can('wrestlers')?'<button data-a=wadd>+ لاعب جديد</button>':''}<div class=c><table><tr><th>الاسم</th><th>الحالة</th><th></th></tr>${D().wrestlers.map(w=>`<tr><td><a data-a=wp data-i=${w.id} style="cursor:pointer">${esc(w.name)}</a><br><small>${esc(w.brand||'')}</small></td><td>${w.owner?'🔴 محجوز: '+esc(w.owner):'🟢 متاح'}</td><td>${can('wrestlers')?`<button class="s g" data-a=wedit data-i=${w.id}>تعديل</button><button class="s g" data-a=wdel data-i=${w.id}>حذف</button>`:''}</td></tr>`).join('')}</table></div>`,
+wp:()=>{const w=W(ARG);if(!w)return'';const ms=D().matches.filter(m=>m.players.some(p=>p.id==w.id));
+ return `<button class=g data-a=nav data-i=wrestlers>← رجوع</button><h2>${esc(w.name)}</h2><div class=c>فوز ${w.wins} · خسارة ${w.losses} · تعادل ${w.draws} · المجموع ${w.total}</div>
+ <h3>البطولات</h3>${D().titles.flatMap(t=>t.reigns.filter(r=>r.wid==w.id).map(r=>`<div class=c>🏆 ${esc(t.name)} · ${r.won.slice(0,10)} ← ${r.lost?r.lost.slice(0,10):'حالياً'}</div>`)).join('')||'<small>لا يوجد</small>'}
+ <h3>سجل المباريات</h3>${ms.map(card).join('')||'<small>لا يوجد</small>'}`},
+shows:()=>`<h2>العروض</h2>${can('shows')?'<button data-a=sadd>+ عرض جديد</button>':''}${D().shows.map(s=>`<div class=c><h3>${esc(s.name)} <small>${s.show_date?s.show_date.slice(0,10):''} · ${s.status==='done'?'مكتمل':'قادم'}</small></h3>
+ ${can('shows')?`<button class="s g" data-a=sedit data-i=${s.id}>تعديل</button><button class="s g" data-a=sdel data-i=${s.id}>حذف</button>`:''}${can('matches')?`<button class=s data-a=madd data-i=${s.id}>+ مباراة</button>`:''}
+ ${D().matches.filter(m=>m.show_id==s.id).map(card).join('')}</div>`).join('')}`,
+titles:()=>`<h2>البطولات</h2>${can('titles')?'<button data-a=tadd>+ بطولة جديدة</button>':''}${D().titles.map(t=>`<div class=c><h3>🏆 ${esc(t.name)} <small>${t.kind==='tag'?'فرق':'فردي'}</small></h3>البطل: ${champs(t)}<br>
+ ${can('titles')?`<button class="s g" data-a=tchamp data-i=${t.id}>تعيين بطل</button><button class="s g" data-a=tvac data-i=${t.id}>إخلاء</button><button class="s g" data-a=tedit data-i=${t.id}>تعديل</button><button class="s g" data-a=tdel data-i=${t.id}>حذف</button>`:''}
+ <table>${t.reigns.map(r=>`<tr><td>${esc(r.name)}</td><td>${r.won.slice(0,10)}</td><td>${r.lost?r.lost.slice(0,10):'حالياً'}</td></tr>`).join('')}</table></div>`).join('')}`,
+stats:()=>`<h2>الإحصائيات</h2><div class=c><table><tr><th>اللاعب</th><th>فوز</th><th>خسارة</th><th>تعادل</th><th>مباريات</th></tr>${[...D().wrestlers].sort((a,b)=>b.wins-a.wins).map(w=>`<tr><td>${esc(w.name)}</td><td>${w.wins}</td><td>${w.losses}</td><td>${w.draws}</td><td>${w.total}</td></tr>`).join('')}</table></div>`,
+admin:async()=>{const cs=await api('GET','codes');window.CODES=cs;return `<h2>الأكواد والصلاحيات</h2><button data-a=cadd>+ كود جديد</button><button class=g data-a=boss>تغيير كود الرئيس</button>${cs.map(c=>`<div class=c><b>${esc(c.label)}</b> ${c.is_boss?'👑 رئيس':''}<br><small>${c.is_boss?'كل الصلاحيات':c.perms.map(p=>PERMS.find(x=>x[0]===p)?.[1]).join('، ')||'مشاهدة فقط'}${c.wrestler_id?' · اللاعب: '+esc(W(c.wrestler_id)?.name):''}</small><br>${c.is_boss?'':`<button class="s g" data-a=cedit data-i=${c.id}>تعديل</button><button class="s g" data-a=cdel data-i=${c.id}>حذف</button>`}</div>`).join('')}`}};
+const NAV=[['home','الرئيسية'],['wrestlers','اللاعبون'],['shows','العروض'],['titles','البطولات'],['stats','الإحصائيات']];
+async function draw(){if(!T||!S.me)return login();const nav=[...NAV,...(S.me.boss?[['admin','لوحة الرئيس']]:[])];
+ let body='';try{body=await VIEWS[V]()}catch(e){body=esc(e.message)}
+ $('#app').innerHTML=`<header><div class=logo>WW<b>E</b><small>Saudi Wrestling Entertainment</small></div><button class=g data-a=out>خروج</button></header><nav>${nav.map(n=>`<a class="${(V===n[0]||(V==='wp'&&n[0]==='wrestlers'))?'on':''}" data-a=nav data-i=${n[0]}>${n[1]}</a>`).join('')}</nav><main>${body}</main>`}
+const MT=['فردية','Triple Threat','Fatal 4-Way','Tag Team','Royal Rumble'];
+function matchForm(sid,m){const pl=m?Object.fromEntries(m.players.map(p=>[p.id,p.team])):{};
+ form(m?'تعديل مباراة':'مباراة جديدة',[{k:'type',l:'نوع المباراة (اكتب أي نوع جديد)',v:m?.type||'',t:'text'},{k:'pre',l:'أو اختر نوعاً جاهزاً',t:'select',o:[['','—'],...MT.map(x=>[x,x])]},{k:'title_id',l:'البطولة',t:'select',o:opts(D().titles,'بدون بطولة'),v:m?.title_id},{k:'stipulation',l:'شرط المباراة',v:m?.stipulation},
+ {k:'p',l:'المتسابقون (رقم الفريق للتاج تيم)',t:'checks',o:opts(D().wrestlers),v:Object.keys(pl).map(Number),team:1,teams:pl}],
+ fd=>{const players=fd.getAll('p').map(Number).map(id=>({id,team:+fd.get('t'+id)||0}));const b={show_id:sid,type:fd.get('type')||fd.get('pre'),title_id:fd.get('title_id'),stipulation:fd.get('stipulation'),players};
+ return m?api('PUT','matches/'+m.id,b):api('POST','matches',b)})}
+const SH=s=>[{k:'name',l:'اسم العرض',v:s?.name},{k:'show_date',l:'التاريخ',t:'date',v:s?.show_date?.slice(0,10)},{k:'status',l:'الحالة',t:'select',o:[['upcoming','قادم'],['done','مكتمل']],v:s?.status}];
+const ACT={nav:i=>{V=i;draw()},out:()=>{api('POST','logout').catch(()=>{});logout()},wp:i=>{ARG=i;V='wp';draw()},
+wadd:()=>form('لاعب جديد',[{k:'name',l:'الاسم'},{k:'brand',l:'العلامة (RAW / SmackDown)'}],fd=>api('POST','wrestlers',Object.fromEntries(fd))),
+wedit:i=>{const w=W(i);form('تعديل',[{k:'name',l:'الاسم',v:w.name},{k:'brand',l:'العلامة',v:w.brand}],fd=>api('PUT','wrestlers/'+i,Object.fromEntries(fd)))},
+wdel:i=>confirm('حذف اللاعب وسجله؟')&&act(()=>api('DELETE','wrestlers/'+i)),
+sadd:()=>form('عرض جديد',SH(),fd=>api('POST','shows',Object.fromEntries(fd))),sedit:i=>form('تعديل عرض',SH(D().shows.find(s=>s.id==i)),fd=>api('PUT','shows/'+i,Object.fromEntries(fd))),
+sdel:i=>confirm('حذف العرض ومبارياته؟')&&act(()=>api('DELETE','shows/'+i)),
+madd:i=>matchForm(+i),medit:i=>matchForm(0,D().matches.find(m=>m.id==i)),mdel:i=>confirm('حذف المباراة؟')&&act(()=>api('DELETE','matches/'+i)),
+mup:i=>act(()=>api('POST',`matches/${i}/move`,{dir:-1})),mdn:i=>act(()=>api('POST',`matches/${i}/move`,{dir:1})),
+mres:i=>{const m=D().matches.find(m=>m.id==i);form('نتيجة المباراة',[{k:'w',l:'اختر الفائز/الفائزين',t:'checks',o:m.players.map(p=>[p.id,p.name])},{k:'draw',l:'تعادل؟',t:'select',o:[['','لا'],['1','نعم']]}],fd=>api('POST',`matches/${i}/result`,{winners:fd.getAll('w').map(Number),draw:!!fd.get('draw')}))},
+tadd:()=>form('بطولة جديدة',[{k:'name',l:'الاسم'},{k:'kind',l:'النوع',t:'select',o:[['singles','فردي'],['tag','فرق']]}],fd=>api('POST','titles',Object.fromEntries(fd))),
+tedit:i=>{const t=TT(i);form('تعديل',[{k:'name',l:'الاسم',v:t.name},{k:'kind',l:'النوع',t:'select',o:[['singles','فردي'],['tag','فرق']],v:t.kind}],fd=>api('PUT','titles/'+i,Object.fromEntries(fd)))},
+tdel:i=>confirm('حذف البطولة وتاريخها؟')&&act(()=>api('DELETE','titles/'+i)),tvac:i=>act(()=>api('POST',`titles/${i}/vacate`)),
+tchamp:i=>form('تعيين بطل',[{k:'ids',l:'البطل (أكثر من واحد للفرق)',t:'checks',o:opts(D().wrestlers)}],fd=>api('POST',`titles/${i}/champion`,{ids:fd.getAll('ids').map(Number)})),
+cadd:()=>form('كود جديد',[{k:'label',l:'اسم صاحب الكود'},{k:'code',l:'الكود (اتركه فارغاً للتوليد)'},{k:'perms',l:'الصلاحيات',t:'checks',o:PERMS},{k:'wrestler_id',l:'ربط بلاعب',t:'select',o:opts(D().wrestlers.filter(w=>!w.owner),'بدون')}],
+ async fd=>{const r=await api('POST','codes',{label:fd.get('label'),code:fd.get('code'),perms:fd.getAll('perms'),wrestler_id:fd.get('wrestler_id')});prompt('انسخ الكود الآن (لن يظهر مرة أخرى):',r.code)}),
+cedit:i=>{const c=CODES.find(c=>c.id==i);form('تعديل كود',[{k:'label',l:'الاسم',v:c.label},{k:'perms',l:'الصلاحيات',t:'checks',o:PERMS,v:c.perms},{k:'wrestler_id',l:'اللاعب',t:'select',o:opts(D().wrestlers.filter(w=>!w.owner||w.id==c.wrestler_id),'بدون'),v:c.wrestler_id}],fd=>api('PUT','codes/'+i,{label:fd.get('label'),perms:fd.getAll('perms'),wrestler_id:fd.get('wrestler_id')}))},
+cdel:i=>confirm('حذف الكود؟')&&act(()=>api('DELETE','codes/'+i)),
+boss:()=>form('كود الرئيس الجديد',[{k:'code',l:'الكود الجديد'}],fd=>api('PUT','boss-code',{code:fd.get('code')}))};
+document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a)ACT[a.dataset.a]?.(a.dataset.i)});
+load();
+</script></body></html>
