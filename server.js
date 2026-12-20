@@ -2,13 +2,14 @@ const express=require('express'),{Pool}=require('pg'),crypto=require('crypto');
 const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.PGSSL==='1'?{rejectUnauthorized:false}:false});
 const q=(s,p)=>pool.query(s,p).then(r=>r.rows);
 const hs=c=>crypto.createHash('sha256').update((process.env.CODE_SALT||'')+String(c).trim()).digest('hex');
-const PERMS=['wrestlers','shows','matches','results','titles','requests'];
+const PERMS=['wrestlers','shows','matches','results','titles','requests','codes','backup','restore'];
 const app=express();app.set('trust proxy',1);app.use(express.json({limit:'40mb'}));app.get('/',(q,r)=>r.sendFile(__dirname+'/index.html'));
 const wrap=f=>(a,b,c)=>f(a,b,c).catch(e=>b.status(e.status||(e.code==='23505'?409:400)).json({error:e.code==='23505'?'مكرر: الاسم أو الكود أو اللاعب مستخدم مسبقاً':e.message}));
 const auth=wrap(async(req,res,next)=>{const t=(req.headers.authorization||'').slice(7);
  const[c]=await q("select c.* from sessions s join codes c on c.id=s.code_id where s.token=$1 and s.created>now()-interval '30 days'",[t]);
  if(!c)throw{status:401,message:'سجّل الدخول'};req.u=c;next()});
 const need=p=>(req,res,next)=>req.u.is_boss||req.u.perms.includes(p)?next():res.status(403).json({error:'ليست لديك صلاحية'});
+const needC=(req,res,next)=>req.u.is_boss||req.u.perms.includes('codes')?next():res.status(403).json({error:'ليست لديك صلاحية'});
 const boss=(req,res,next)=>req.u.is_boss?next():res.status(403).json({error:'للرئيس فقط'});
 const tries={};
 app.post('/api/login',wrap(async(req,res)=>{const ip=req.ip,n=Date.now();tries[ip]=(tries[ip]||[]).filter(t=>n-t<60000);
@@ -23,8 +24,8 @@ app.get('/img/:id',wrap(async(req,res)=>{const[r]=await q('select data from imag
 app.get('/api/site',wrap(async(req,res)=>res.json(Object.fromEntries((await q('select * from settings')).map(r=>[r.k,r.v])))));
 app.put('/api/settings',auth,boss,wrap(async(req,res)=>{for(const k of ['name','desc'])if(k in req.body)await q('insert into settings(k,v) values($1,$2) on conflict(k) do update set v=$2',[k,String(req.body[k]).slice(0,300)]);res.json({ok:1})}));
 const BT=['images','settings','wrestlers','codes','shows','championships','matches','match_participants','reigns','requests'];
-app.get('/api/backup',auth,boss,wrap(async(req,res)=>{const o={};for(const t of BT)o[t]=await q(`select * from ${t}`);res.json(o)}));
-app.post('/api/restore',auth,boss,wrap(async(req,res)=>{const d=req.body;if(!d||!d.wrestlers||!d.codes)throw{message:'ملف غير صالح'};const c=await pool.connect();
+app.get('/api/backup',auth,need('backup'),wrap(async(req,res)=>{const o={};for(const t of BT)o[t]=await q(`select * from ${t}`);res.json(o)}));
+app.post('/api/restore',auth,need('restore'),wrap(async(req,res)=>{const d=req.body;if(!d||!d.wrestlers||!d.codes)throw{message:'ملف غير صالح'};const c=await pool.connect();
  try{await c.query('begin');await c.query('truncate '+BT.join()+' restart identity cascade');
   for(const t of BT)if((d[t]||[]).length)await c.query(`insert into ${t} select * from json_populate_recordset(null::${t},$1)`,[JSON.stringify(d[t])]);
   for(const t of BT.filter(t=>!['settings','match_participants'].includes(t)))await c.query(`select setval(pg_get_serial_sequence('${t}','id'),coalesce((select max(id) from ${t}),1))`);
@@ -45,7 +46,7 @@ app.get('/api/data',auth,wrap(async(req,res)=>res.json(fl(req.u,{settings:Object
  shows:await q('select * from shows order by show_date desc nulls last,id desc'),
  matches:await q(`select m.*,coalesce((select json_agg(json_build_object('id',w.id,'name',w.name,'team',p.team,'result',p.result) order by p.team,w.name) from match_participants p join wrestlers w on w.id=p.wrestler_id where p.match_id=m.id),'[]'::json) players from matches m order by show_id,pos,id`),
  titles:await q(`select c.*,coalesce((select json_agg(json_build_object('id',r.id,'wid',r.wrestler_id,'name',w.name,'won',r.won,'lost',r.lost) order by r.won desc,r.id desc) from reigns r join wrestlers w on w.id=r.wrestler_id where r.title_id=c.id),'[]'::json) reigns from championships c order by c.name`)}))));
-const TB={wrestlers:['wrestlers',['name','brand','alignment','image_id','base_w','base_l','base_d']],shows:['shows',['name','show_date','status','image_id']],titles:['championships',['name','kind','image_id']]};
+const TB={wrestlers:['wrestlers',['name','brand','alignment','image_id','base_w','base_l','base_d','achievements']],shows:['shows',['name','show_date','status','image_id']],titles:['championships',['name','kind','image_id']]};
 for(const k in TB){const[tb,cols]=TB[k];
  app.post('/api/'+k,auth,need(k),wrap(async(req,res)=>res.json((await q(`insert into ${tb}(${cols}) values(${cols.map((_,i)=>'$'+(i+1))}) returning *`,cols.map(c=>req.body[c]||null)))[0])));
  app.put('/api/'+k+'/:id',auth,need(k),wrap(async(req,res)=>{const cs=cols.filter(c=>c in req.body);if(!cs.length)throw{message:'لا يوجد تغيير'};const r=(await q(`update ${tb} set ${cs.map((c,i)=>c+'=$'+(i+1))} where id=$${cs.length+1} returning *`,[...cs.map(c=>req.body[c]||null),req.params.id]))[0];if('image_id' in req.body)await q('delete from images where id not in (select image_id from wrestlers where image_id is not null union select image_id from shows where image_id is not null union select image_id from championships where image_id is not null)');res.json(r)}));
@@ -76,13 +77,14 @@ app.post('/api/titles/:id/champion',auth,need('titles'),wrap(async(req,res)=>{co
  await q('update reigns set lost=current_date where title_id=$1 and lost is null',[req.params.id]);
  for(const w of ids)await q('insert into reigns(title_id,wrestler_id) values($1,$2)',[req.params.id,w]);res.json({ok:1})}));
 app.post('/api/titles/:id/vacate',auth,need('titles'),wrap(async(req,res)=>{await q('update reigns set lost=current_date where title_id=$1 and lost is null',[req.params.id]);res.json({ok:1})}));
-app.get('/api/codes',auth,boss,wrap(async(req,res)=>res.json(await q("select id,label,perms,is_boss,wrestler_id from codes where hash<>'guest-no-login' order by id"))));
+app.get('/api/codes',auth,needC,wrap(async(req,res)=>res.json((await q("select id,label,perms,is_boss,wrestler_id from codes where hash<>'guest-no-login' order by id")).filter(c=>req.u.is_boss||!c.is_boss))));
 const cp=a=>(a||[]).filter(p=>PERMS.includes(p));
-app.post('/api/codes',auth,boss,wrap(async(req,res)=>{const b=req.body,code=(b.code||'').trim()||'SWE-'+crypto.randomBytes(3).toString('hex');
+const tgtOk=async(u,id)=>{if(u.is_boss)return;if(+id===u.id)throw{status:403,message:'لا تعدّل كودك بنفسك'};const[t]=await q('select perms,is_boss from codes where id=$1',[id]);if(!t||t.is_boss||!t.perms.every(p=>u.perms.includes(p)))throw{status:403,message:'ليست لديك صلاحية على هذا الكود'}};
+app.post('/api/codes',auth,needC,wrap(async(req,res)=>{const b=req.body,code=(b.code||'').trim()||'SWE-'+crypto.randomBytes(3).toString('hex');
  if(!b.label)throw{message:'اسم الكود مطلوب'};
- const[c]=await q('insert into codes(label,hash,perms,wrestler_id) values($1,$2,$3,$4) returning id,label',[b.label,hs(code),cp(b.perms),b.wrestler_id||null]);res.json({...c,code})}));
-app.put('/api/codes/:id',auth,boss,wrap(async(req,res)=>{const b=req.body;await q('update codes set label=$1,perms=$2,wrestler_id=$3 where id=$4 and hash<>\'guest-no-login\' and not is_boss',[b.label,cp(b.perms),b.wrestler_id||null,req.params.id]);res.json({ok:1})}));
-app.delete('/api/codes/:id',auth,boss,wrap(async(req,res)=>{await q("delete from codes where id=$1 and not is_boss and hash<>'guest-no-login'",[req.params.id]);res.json({ok:1})}));
+ const[c]=await q('insert into codes(label,hash,perms,wrestler_id) values($1,$2,$3,$4) returning id,label',[b.label,hs(code),cp(b.perms).filter(p=>req.u.is_boss||req.u.perms.includes(p)),b.wrestler_id||null]);res.json({...c,code})}));
+app.put('/api/codes/:id',auth,needC,wrap(async(req,res)=>{const b=req.body;await tgtOk(req.u,req.params.id);await q('update codes set label=$1,perms=$2,wrestler_id=$3 where id=$4 and hash<>\'guest-no-login\' and not is_boss',[b.label,cp(b.perms).filter(p=>req.u.is_boss||req.u.perms.includes(p)),b.wrestler_id||null,req.params.id]);res.json({ok:1})}));
+app.delete('/api/codes/:id',auth,needC,wrap(async(req,res)=>{await tgtOk(req.u,req.params.id);await q("delete from codes where id=$1 and not is_boss and hash<>'guest-no-login'",[req.params.id]);res.json({ok:1})}));
 app.put('/api/boss-code',auth,boss,wrap(async(req,res)=>{const c=(req.body.code||'').trim();if(c.length<4)throw{message:'الكود قصير'};
  await q('update codes set hash=$1 where is_boss',[hs(c)]);res.json({ok:1})}));
 const SCHEMA=`create table if not exists wrestlers(id serial primary key,name text unique not null,brand text);
@@ -94,7 +96,7 @@ create table if not exists championships(id serial primary key,name text unique 
 create table if not exists matches(id serial primary key,show_id int not null references shows on delete cascade,pos int default 0,type text not null,title_id int references championships on delete set null,stipulation text default '',status text default 'scheduled');
 create table if not exists match_participants(match_id int references matches on delete cascade,wrestler_id int references wrestlers on delete cascade,team int default 0,result text,primary key(match_id,wrestler_id));
 create table if not exists reigns(id serial primary key,title_id int not null references championships on delete cascade,wrestler_id int not null references wrestlers on delete cascade,won date default current_date,lost date,match_id int)`;
-(async()=>{await q(SCHEMA);await q('alter table wrestlers add column if not exists alignment text');
+(async()=>{await q(SCHEMA);await q('alter table wrestlers add column if not exists alignment text');await q('alter table wrestlers add column if not exists achievements text');
  await q('alter table wrestlers add column if not exists image_id int,add column if not exists base_w int default 0,add column if not exists base_l int default 0,add column if not exists base_d int default 0');
  await q('alter table shows add column if not exists image_id int');await q('alter table championships add column if not exists image_id int');
  await q("alter table matches add column if not exists kind text default 'match',add column if not exists title text default ''");
