@@ -37,10 +37,11 @@ app.post('/api/requests',auth,wrap(async(req,res)=>{if(!req.u.wrestler_id)throw{
  if(k==='attend'&&!b.show_id)throw{message:'اختر العرض'};res.json((await q('insert into requests(wrestler_id,kind,show_id,note) values($1,$2,$3,$4) returning *',[req.u.wrestler_id,k,k==='attend'?b.show_id:null,String(b.note||'').slice(0,500)]))[0])}));
 app.put('/api/requests/:id',auth,wrap(async(req,res)=>{if(!canR(req.u))throw{status:403,message:'ليست لديك صلاحية'};const st=['approved','rejected'].includes(req.body.status)?req.body.status:null;if(!st)throw{message:'حالة غير صحيحة'};
  await q('update requests set status=$1,reply=$2 where id=$3',[st,String(req.body.reply||'').slice(0,300),req.params.id]);res.json({ok:1})}));
+app.put('/api/matches/:id/summary',auth,wrap(async(req,res)=>{if(!(req.u.is_boss||req.u.perms.some(p=>['matches','results'].includes(p))))throw{status:403,message:'ليست لديك صلاحية'};
+ await q('update matches set summary=$1 where id=$2',[String(req.body.summary||'').slice(0,4000),req.params.id]);res.json({ok:1})}));
 app.post('/api/logout',auth,wrap(async(req,res)=>{await q('delete from sessions where token=$1',[req.headers.authorization.slice(7)]);res.json({ok:1})}));
 app.get('/api/me',auth,(req,res)=>res.json({label:req.u.label,boss:req.u.is_boss,perms:req.u.perms,wrestler_id:req.u.wrestler_id}));
-const fl=(u,o)=>{if(u.is_boss||u.perms.length||!u.wrestler_id)return o;const id=u.wrestler_id,ms=o.matches.filter(m=>m.players.some(p=>p.id==id));
- return{settings:o.settings,wrestlers:o.wrestlers.filter(w=>w.id==id),matches:ms,shows:o.shows.filter(s=>s.status!=='done'||ms.some(m=>m.show_id==s.id)),titles:o.titles.map(t=>({...t,reigns:t.reigns.filter(r=>r.wid==id)})).filter(t=>t.reigns.length)}};
+const fl=(u,o)=>o;
 app.get('/api/data',auth,wrap(async(req,res)=>res.json(fl(req.u,{settings:Object.fromEntries((await q('select * from settings')).map(r=>[r.k,r.v])),
  wrestlers:await q(`select w.*,(select label from codes where wrestler_id=w.id limit 1) owner,(count(p.*) filter(where p.result='win')+coalesce(w.base_w,0))::int wins,(count(p.*) filter(where p.result='loss')+coalesce(w.base_l,0))::int losses,(count(p.*) filter(where p.result='draw')+coalesce(w.base_d,0))::int draws,(count(p.result)+coalesce(w.base_w,0)+coalesce(w.base_l,0)+coalesce(w.base_d,0))::int total from wrestlers w left join match_participants p on p.wrestler_id=w.id group by w.id order by w.name`),
  shows:await q('select * from shows order by show_date desc nulls last,id desc'),
@@ -96,7 +97,7 @@ create table if not exists championships(id serial primary key,name text unique 
 create table if not exists matches(id serial primary key,show_id int not null references shows on delete cascade,pos int default 0,type text not null,title_id int references championships on delete set null,stipulation text default '',status text default 'scheduled');
 create table if not exists match_participants(match_id int references matches on delete cascade,wrestler_id int references wrestlers on delete cascade,team int default 0,result text,primary key(match_id,wrestler_id));
 create table if not exists reigns(id serial primary key,title_id int not null references championships on delete cascade,wrestler_id int not null references wrestlers on delete cascade,won date default current_date,lost date,match_id int)`;
-(async()=>{await q(SCHEMA);await q('alter table wrestlers add column if not exists alignment text');await q('alter table wrestlers add column if not exists achievements text');
+(async()=>{await q(SCHEMA);await q('alter table wrestlers add column if not exists alignment text');await q('alter table matches add column if not exists summary text');await q('alter table wrestlers add column if not exists achievements text');
  await q('alter table wrestlers add column if not exists image_id int,add column if not exists base_w int default 0,add column if not exists base_l int default 0,add column if not exists base_d int default 0');
  await q('alter table shows add column if not exists image_id int');await q('alter table championships add column if not exists image_id int');
  await q("alter table matches add column if not exists kind text default 'match',add column if not exists title text default ''");
