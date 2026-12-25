@@ -1,7 +1,7 @@
 const express=require('express'),{Pool}=require('pg'),crypto=require('crypto');
 const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.PGSSL==='1'?{rejectUnauthorized:false}:false});
 const q=(s,p)=>pool.query(s,p).then(r=>r.rows);
-const hs=c=>crypto.createHash('sha256').update((process.env.CODE_SALT||'')+String(c).trim()).digest('hex');
+const hs=c=>crypto.createHash('sha256').update((process.env.CODE_SALT||'')+String(c).trim().replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776)).digest('hex');
 const PERMS=['wrestlers','shows','matches','results','titles','requests','codes','backup','restore'];
 const app=express();app.set('trust proxy',1);app.use(express.json({limit:'40mb'}));app.get('/',(q,r)=>r.sendFile(__dirname+'/index.html'));
 const wrap=f=>(a,b,c)=>f(a,b,c).catch(e=>b.status(e.status||(e.code==='23505'?409:400)).json({error:e.code==='23505'?'مكرر: الاسم أو الكود أو اللاعب مستخدم مسبقاً':e.message}));
@@ -47,19 +47,19 @@ app.get('/api/data',auth,wrap(async(req,res)=>res.json(fl(req.u,{settings:Object
  shows:await q('select * from shows order by show_date desc nulls last,id desc'),
  matches:await q(`select m.*,coalesce((select json_agg(json_build_object('id',w.id,'name',w.name,'team',p.team,'result',p.result) order by p.team,w.name) from match_participants p join wrestlers w on w.id=p.wrestler_id where p.match_id=m.id),'[]'::json) players from matches m order by show_id,pos,id`),
  titles:await q(`select c.*,coalesce((select json_agg(json_build_object('id',r.id,'wid',r.wrestler_id,'name',w.name,'won',r.won,'lost',r.lost) order by r.won desc,r.id desc) from reigns r join wrestlers w on w.id=r.wrestler_id where r.title_id=c.id),'[]'::json) reigns from championships c order by c.name`)}))));
-const TB={wrestlers:['wrestlers',['name','brand','alignment','image_id','base_w','base_l','base_d','achievements','ring_name']],shows:['shows',['name','show_date','status','image_id']],titles:['championships',['name','kind','image_id']]};
+const TB={wrestlers:['wrestlers',['name','brand','alignment','image_id','base_w','base_l','base_d','achievements','ring_name']],shows:['shows',['name','show_date','status','image_id','kind']],titles:['championships',['name','kind','image_id']]};
 for(const k in TB){const[tb,cols]=TB[k];
  app.post('/api/'+k,auth,need(k),wrap(async(req,res)=>res.json((await q(`insert into ${tb}(${cols}) values(${cols.map((_,i)=>'$'+(i+1))}) returning *`,cols.map(c=>req.body[c]||null)))[0])));
  app.put('/api/'+k+'/:id',auth,need(k),wrap(async(req,res)=>{const cs=cols.filter(c=>c in req.body);if(!cs.length)throw{message:'لا يوجد تغيير'};const r=(await q(`update ${tb} set ${cs.map((c,i)=>c+'=$'+(i+1))} where id=$${cs.length+1} returning *`,[...cs.map(c=>req.body[c]||null),req.params.id]))[0];if('image_id' in req.body)await q('delete from images where id not in (select image_id from wrestlers where image_id is not null union select image_id from shows where image_id is not null union select image_id from championships where image_id is not null union select v::int from settings where k=\'image_id\' and v ~ \'^[0-9]+$\')');res.json(r)}));
  app.delete('/api/'+k+'/:id',auth,need(k),wrap(async(req,res)=>{await q(`delete from ${tb} where id=$1`,[req.params.id]);res.json({ok:1})}));}
 const setPlayers=async(id,ps)=>{await q('delete from match_participants where match_id=$1',[id]);for(const p of ps)await q('insert into match_participants(match_id,wrestler_id,team) values($1,$2,$3)',[id,p.id,p.team||0])};
-app.post('/api/matches',auth,need('matches'),wrap(async(req,res)=>{const b=req.body;if(!b.type)throw{message:'نوع المباراة مطلوب'};
+app.post('/api/matches',auth,need('matches'),wrap(async(req,res)=>{const b=req.body;
  const[{n}]=await q('select coalesce(max(pos),0)+1 n from matches where show_id=$1',[b.show_id]);
- const[m]=await q('insert into matches(show_id,pos,type,title_id,stipulation,kind,title) values($1,$2,$3,$4,$5,$6,$7) returning *',[b.show_id,n,b.type,b.title_id||null,b.stipulation||'',b.kind||'match',b.title||'']);
+ const[m]=await q('insert into matches(show_id,pos,type,title_id,stipulation,kind,title) values($1,$2,$3,$4,$5,$6,$7) returning *',[b.show_id,n,b.type||'',b.title_id||null,b.stipulation||'',b.kind||'match',b.title||'']);
  await setPlayers(m.id,b.players||[]);res.json(m)}));
 app.put('/api/matches/:id',auth,need('matches'),wrap(async(req,res)=>{const b=req.body,[m]=await q('select status from matches where id=$1',[req.params.id]);
  if(!m||m.status==='done')throw{message:'لا يمكن تعديل مباراة منتهية'};
- await q('update matches set type=$1,title_id=$2,stipulation=$3,kind=$4,title=$5 where id=$6',[b.type,b.title_id||null,b.stipulation||'',b.kind||'match',b.title||'',req.params.id]);await setPlayers(req.params.id,b.players||[]);res.json({ok:1})}));
+ await q('update matches set type=$1,title_id=$2,stipulation=$3,kind=$4,title=$5 where id=$6',[b.type||'',b.title_id||null,b.stipulation||'',b.kind||'match',b.title||'',req.params.id]);await setPlayers(req.params.id,b.players||[]);res.json({ok:1})}));
 app.delete('/api/matches/:id',auth,need('matches'),wrap(async(req,res)=>{await q('delete from matches where id=$1',[req.params.id]);res.json({ok:1})}));
 app.post('/api/matches/:id/move',auth,need('matches'),wrap(async(req,res)=>{const d=+req.body.dir<0?-1:1,[m]=await q('select * from matches where id=$1',[req.params.id]);
  const[o]=await q(`select * from matches where show_id=$1 and pos${d<0?'<$2 order by pos desc':'>$2 order by pos'} limit 1`,[m.show_id,m.pos]);
@@ -81,7 +81,7 @@ app.post('/api/titles/:id/vacate',auth,need('titles'),wrap(async(req,res)=>{awai
 app.get('/api/codes',auth,needC,wrap(async(req,res)=>res.json((await q("select id,label,perms,is_boss,wrestler_id from codes where hash<>'guest-no-login' order by id")).filter(c=>req.u.is_boss||!c.is_boss))));
 const cp=a=>(a||[]).filter(p=>PERMS.includes(p));
 const tgtOk=async(u,id)=>{if(u.is_boss)return;if(+id===u.id)throw{status:403,message:'لا تعدّل كودك بنفسك'};const[t]=await q('select perms,is_boss from codes where id=$1',[id]);if(!t||t.is_boss||!t.perms.every(p=>u.perms.includes(p)))throw{status:403,message:'ليست لديك صلاحية على هذا الكود'}};
-app.post('/api/codes',auth,needC,wrap(async(req,res)=>{const b=req.body,code=(b.code||'').trim()||'SWE-'+crypto.randomBytes(3).toString('hex');
+app.post('/api/codes',auth,needC,wrap(async(req,res)=>{const b=req.body,code=(b.code||'').trim()||String(crypto.randomInt(100000,1000000));
  if(!b.label)throw{message:'اسم الكود مطلوب'};
  const[c]=await q('insert into codes(label,hash,perms,wrestler_id) values($1,$2,$3,$4) returning id,label',[b.label,hs(code),cp(b.perms).filter(p=>req.u.is_boss||req.u.perms.includes(p)),b.wrestler_id||null]);res.json({...c,code})}));
 app.put('/api/codes/:id',auth,needC,wrap(async(req,res)=>{const b=req.body;await tgtOk(req.u,req.params.id);await q('update codes set label=$1,perms=$2,wrestler_id=$3 where id=$4 and hash<>\'guest-no-login\' and not is_boss',[b.label,cp(b.perms).filter(p=>req.u.is_boss||req.u.perms.includes(p)),b.wrestler_id||null,req.params.id]);res.json({ok:1})}));
@@ -97,7 +97,7 @@ create table if not exists championships(id serial primary key,name text unique 
 create table if not exists matches(id serial primary key,show_id int not null references shows on delete cascade,pos int default 0,type text not null,title_id int references championships on delete set null,stipulation text default '',status text default 'scheduled');
 create table if not exists match_participants(match_id int references matches on delete cascade,wrestler_id int references wrestlers on delete cascade,team int default 0,result text,primary key(match_id,wrestler_id));
 create table if not exists reigns(id serial primary key,title_id int not null references championships on delete cascade,wrestler_id int not null references wrestlers on delete cascade,won date default current_date,lost date,match_id int)`;
-(async()=>{await q(SCHEMA);await q('alter table wrestlers add column if not exists alignment text');await q('alter table matches add column if not exists summary text');await q('alter table wrestlers add column if not exists achievements text');await q('alter table wrestlers add column if not exists ring_name text');
+(async()=>{await q(SCHEMA);await q('alter table wrestlers add column if not exists alignment text');await q("alter table shows add column if not exists kind text default 'show'");await q('alter table matches alter column type drop not null');await q('alter table matches add column if not exists summary text');await q('alter table wrestlers add column if not exists achievements text');await q('alter table wrestlers add column if not exists ring_name text');
  await q('alter table wrestlers add column if not exists image_id int,add column if not exists base_w int default 0,add column if not exists base_l int default 0,add column if not exists base_d int default 0');
  await q('alter table shows add column if not exists image_id int');await q('alter table championships add column if not exists image_id int');
  await q("alter table matches add column if not exists kind text default 'match',add column if not exists title text default ''");
